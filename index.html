@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>.INC Sales-to-Search Match Analyzer</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+    <!-- Header -->
+    <header>
+        <h1>.INC Sales-to-Search Match Analyzer</h1>
+        <p class="subtitle">Compare CentralNIC sales data against my.inc search terms to calculate the % of sales that matched a search.</p>
+    </header>
+
+    <main>
+        <!-- File Format Instructions -->
+        <section class="instructions-panel">
+            <h2>📋 File Requirements &amp; Naming Conventions</h2>
+            <div class="instructions-grid">
+                <div class="instruction-card">
+                    <h3>Search Terms File <span class="badge">my.inc</span></h3>
+                    <p><strong>Recommended naming:</strong></p>
+                    <code>SearchTerms_YYYY-MM-DD_to_YYYY-MM-DD.csv</code>
+                    <p><strong>Required columns:</strong></p>
+                    <ul>
+                        <li><code>search_term</code> — the searched keyword</li>
+                    </ul>
+                    <p><strong>Optional columns:</strong></p>
+                    <ul>
+                        <li><code>Uniques of [app.my.inc] Domain Search Results Viewed</code> — search count</li>
+                    </ul>
+                    <p class="hint">💡 File exported from my.inc analytics / insights dashboard.</p>
+                </div>
+                <div class="instruction-card">
+                    <h3>Sales Data File <span class="badge badge-blue">CentralNIC</span></h3>
+                    <p><strong>Recommended naming:</strong></p>
+                    <code>SalesData_TransactionDetails_YYYYMMDD.csv</code>
+                    <p><strong>Required columns:</strong></p>
+                    <ul>
+                        <li><code>domain_name</code> — the sold domain (e.g. example.inc)</li>
+                        <li><code>registrar_company</code> — registrar name (used to filter out NameSilo)</li>
+                    </ul>
+                    <p><strong>Optional columns (used if present):</strong></p>
+                    <ul>
+                        <li><code>amount_usd</code> — sale amount in USD</li>
+                        <li><code>type</code> — transaction type</li>
+                        <li><code>transaction_date</code> — date of transaction</li>
+                    </ul>
+                    <p class="hint">💡 File exported from CentralNIC transaction details report.</p>
+                </div>
+            </div>
+            <div class="common-errors">
+                <h3>⚠️ Common Errors &amp; How to Fix</h3>
+                <ul>
+                    <li><strong>Missing <code>search_term</code> column</strong> — Ensure the search file header row includes <code>search_term</code> exactly (case-sensitive).</li>
+                    <li><strong>Missing <code>domain_name</code> or <code>registrar_company</code></strong> — Ensure the sales file is the full CentralNIC Transaction Details export with all columns.</li>
+                    <li><strong>Wrong file format</strong> — Only <code>.csv</code> files are accepted. If you have an Excel file, export it as CSV (UTF-8) first.</li>
+                    <li><strong>Empty file</strong> — The file must contain at least a header row and one data row.</li>
+                </ul>
+            </div>
+        </section>
+
+        <!-- Upload Section -->
+        <section class="upload-section">
+            <h2>📁 Upload Files</h2>
+            <div class="upload-grid">
+                <!-- Search Terms Upload -->
+                <div class="upload-area" id="searchDropZone">
+                    <div class="upload-icon">🔍</div>
+                    <h3>Search Terms File</h3>
+                    <p>Drag &amp; drop or click to select</p>
+                    <input type="file" id="searchFileInput" accept=".csv" hidden>
+                    <button class="upload-btn" onclick="document.getElementById('searchFileInput').click()">Choose File</button>
+                    <div id="searchFileStatus" class="file-status"></div>
+                </div>
+                <!-- Sales Data Upload -->
+                <div class="upload-area" id="salesDropZone">
+                    <div class="upload-icon">💰</div>
+                    <h3>Sales Data File</h3>
+                    <p>Drag &amp; drop or click to select</p>
+                    <input type="file" id="salesFileInput" accept=".csv" hidden>
+                    <button class="upload-btn" onclick="document.getElementById('salesFileInput').click()">Choose File</button>
+                    <div id="salesFileStatus" class="file-status"></div>
+                </div>
+            </div>
+            <!-- Generate Button -->
+            <div class="generate-section">
+                <button id="generateBtn" class="generate-btn" disabled onclick="generateReport()">
+                    Generate % Match Report
+                </button>
+            </div>
+        </section>
+
+        <!-- Results Dashboard (hidden until report is generated) -->
+        <section id="resultsDashboard" class="results-dashboard hidden">
+            <h2>📊 Results Dashboard</h2>
+
+            <!-- Stats Cards -->
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="stat-label">Total Sales (Raw)</div>
+                    <div class="stat-value" id="statTotalSales">—</div>
+                </div>
+                <div class="stat-card stat-excluded">
+                    <div class="stat-label">NameSilo Excluded</div>
+                    <div class="stat-value" id="statExcluded">—</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">Filtered Sales</div>
+                    <div class="stat-value" id="statFiltered">—</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">Unique Search Terms</div>
+                    <div class="stat-value" id="statSearchTerms">—</div>
+                </div>
+                <div class="stat-card stat-matched">
+                    <div class="stat-label">Matched Sales</div>
+                    <div class="stat-value" id="statMatched">—</div>
+                </div>
+                <div class="stat-card stat-highlight">
+                    <div class="stat-label">% Match</div>
+                    <div class="stat-value stat-big" id="statPercent">—</div>
+                </div>
+            </div>
+
+            <!-- Chart -->
+            <div class="chart-container">
+                <canvas id="matchChart"></canvas>
+            </div>
+
+            <!-- Tabs for tables -->
+            <div class="tabs">
+                <button class="tab-btn active" onclick="switchTab('matched')">✅ Matched Domains</button>
+                <button class="tab-btn" onclick="switchTab('unmatched')">❌ Unmatched Sales</button>
+            </div>
+
+            <div id="matchedTab" class="tab-content active">
+                <div class="table-header">
+                    <h3>Matched Domains <span id="matchedCount" class="count-badge"></span></h3>
+                    <button class="export-btn" onclick="exportCSV('matched')">⬇ Export CSV</button>
+                </div>
+                <div class="table-wrapper">
+                    <table id="matchedTable">
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>Domain Name</th>
+                                <th>Search Term</th>
+                                <th>Search Count</th>
+                                <th>Sale Amount (USD)</th>
+                                <th>Registrar</th>
+                                <th>Transaction Date</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div id="unmatchedTab" class="tab-content">
+                <div class="table-header">
+                    <h3>Unmatched Sales <span id="unmatchedCount" class="count-badge"></span></h3>
+                    <button class="export-btn" onclick="exportCSV('unmatched')">⬇ Export CSV</button>
+                </div>
+                <div class="table-wrapper">
+                    <table id="unmatchedTable">
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>Domain Name</th>
+                                <th>Sale Amount (USD)</th>
+                                <th>Registrar</th>
+                                <th>Transaction Date</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="export-all">
+                <button class="export-btn export-full" onclick="exportCSV('full')">⬇ Export Full Report (CSV)</button>
+                <button class="export-btn export-html" onclick="exportHTML()">📄 Export Shareable HTML Report</button>
+                <button class="export-btn export-share" onclick="generateShareLink()">🔗 Copy Shareable Link</button>
+                <div id="shareLinkStatus" class="share-link-status"></div>
+            </div>
+        </section>
+    </main>
+
+    <footer>
+        <p>&copy; 2026 .INC Sales-to-Search Match Analyzer — Internal Tool</p>
+    </footer>
+
+    <script src="app.js"></script>
+</body>
+</html>
