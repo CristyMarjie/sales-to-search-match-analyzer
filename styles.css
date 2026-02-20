@@ -511,6 +511,17 @@ tbody tr:last-child td {
     background: #7d3c98;
 }
 
+.export-slack {
+    background: #4A154B;
+    padding: 0.6rem 2rem;
+    font-size: 0.9rem;
+    margin-left: 0.5rem;
+}
+
+.export-slack:hover {
+    background: #611f69;
+}
+
 .share-link-status {
     margin-top: 0.8rem;
     font-size: 0.85rem;

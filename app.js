@@ -587,11 +587,14 @@ function h(str) {
  * Compresses report data into a URL hash so the link can be shared.
  * The recipient opens the link and sees the report without needing the CSVs.
  */
-function generateShareLink() {
+/**
+ * Opens the full report (all data) in a new browser tab via the long compressed URL.
+ */
+function openFullReportLink() {
     if (!reportResults) return;
 
     const statusEl = document.getElementById('shareLinkStatus');
-    statusEl.textContent = 'Generating link...';
+    statusEl.textContent = 'Generating full report link...';
     statusEl.style.color = '#666';
 
     try {
@@ -600,28 +603,60 @@ function generateShareLink() {
         const compressed = deflateToBase64(json);
         const shareUrl = window.location.origin + window.location.pathname + '#report=' + compressed;
 
-        // Check URL length — browsers typically support up to ~2MB in the hash
-        if (shareUrl.length > 2000000) {
-            statusEl.textContent = '⚠️ Report too large for a shareable link. Use the HTML export instead.';
+        window.open(shareUrl, '_blank');
+
+        statusEl.innerHTML = '✅ Full report opened in a new tab.<br><small style="color:#888">URL is ' +
+            shareUrl.length.toLocaleString() + ' chars — too long for Slack, use the Slack button instead.</small>';
+        statusEl.style.color = '#27ae60';
+    } catch (e) {
+        statusEl.textContent = '⚠️ Failed to generate link: ' + e.message;
+        statusEl.style.color = '#e74c3c';
+    }
+}
+
+/**
+ * Generates a short, Slack-friendly summary link (stats + top 10 matched) and copies it.
+ */
+function copySlackLink() {
+    if (!reportResults) return;
+
+    const statusEl = document.getElementById('shareLinkStatus');
+    statusEl.textContent = 'Generating Slack-friendly link...';
+    statusEl.style.color = '#666';
+
+    const SLACK_SAFE_LIMIT = 4000;
+
+    try {
+        const summaryPayload = buildSummaryPayload(reportResults);
+        const summaryJson = JSON.stringify(summaryPayload);
+        const summaryCompressed = deflateToBase64(summaryJson);
+        const shareUrl = window.location.origin + window.location.pathname + '#report=' + summaryCompressed;
+
+        if (shareUrl.length > SLACK_SAFE_LIMIT) {
+            statusEl.textContent = '⚠️ Even the summary is too large. Use the HTML export and upload it to Slack.';
             statusEl.style.color = '#e74c3c';
             return;
         }
 
-        navigator.clipboard.writeText(shareUrl).then(() => {
-            statusEl.innerHTML = '✅ Link copied to clipboard! <br><small style="color:#888">' +
-                shareUrl.substring(0, 120) + '...</small>';
-            statusEl.style.color = '#27ae60';
-        }).catch(() => {
-            // Fallback: show the link for manual copy
-            statusEl.innerHTML = '📋 Copy this link:<br><input type="text" value="' +
-                shareUrl.replace(/"/g, '&quot;') +
-                '" style="width:100%;padding:4px;font-size:0.8rem;margin-top:4px" onclick="this.select()" readonly>';
-            statusEl.style.color = '#0f3460';
-        });
+        copyToClipboard(shareUrl, statusEl,
+            '✅ Slack-friendly link copied! (' + shareUrl.length.toLocaleString() + ' chars)<br>' +
+            '<small style="color:#888">Contains stats + top 10 matched domains. Use "Open Full Report Link" for all data.</small>');
     } catch (e) {
-        statusEl.textContent = '⚠️ Failed to generate link: ' + e.message + '. Use the HTML export instead.';
+        statusEl.textContent = '⚠️ Failed to generate link: ' + e.message;
         statusEl.style.color = '#e74c3c';
     }
+}
+
+function copyToClipboard(text, statusEl, successHtml) {
+    navigator.clipboard.writeText(text).then(() => {
+        statusEl.innerHTML = successHtml;
+        statusEl.style.color = '#27ae60';
+    }).catch(() => {
+        statusEl.innerHTML = '📋 Copy this link:<br><input type="text" value="' +
+            text.replace(/"/g, '&quot;') +
+            '" style="width:100%;padding:4px;font-size:0.8rem;margin-top:4px" onclick="this.select()" readonly>';
+        statusEl.style.color = '#0f3460';
+    });
 }
 
 /** Build a compact payload from report results */
@@ -649,17 +684,53 @@ function buildSharePayload(r) {
     };
 }
 
-/** Simple base64 encoding (with compression via repeated patterns removal) */
-function deflateToBase64(str) {
-    // Use built-in compression if available (CompressionStream API)
-    // Fallback: btoa with URI encoding for non-ASCII
-    const encoded = encodeURIComponent(str);
-    return btoa(encoded);
+/** Build a summary-only payload (no per-row data) for short URLs */
+function buildSummaryPayload(r) {
+    // Include top 10 matched domains as a preview
+    const topMatched = r.matched.slice(0, 10).map(row => ([
+        row.domain_name,
+        row.matched_search_term,
+        row.search_count,
+        row.amount_usd,
+        row.registrar_company,
+        row.transaction_date
+    ]));
+    return {
+        v: 1,
+        summary: true,
+        ts: r.totalSales,
+        ex: r.excludedCount,
+        fs: r.filteredSales.length,
+        pct: r.percentMatch,
+        mc: r.matched.length,
+        uc: r.unmatched.length,
+        m: topMatched,
+        u: []
+    };
 }
 
+/** Compress string to URL-safe base64 using pako deflate */
+function deflateToBase64(str) {
+    const bytes = pako.deflate(new TextEncoder().encode(str));
+    // Convert Uint8Array to base64 via binary string
+    let binary = '';
+    for (let i = 0; i < bytes.length; i++) {
+        binary += String.fromCharCode(bytes[i]);
+    }
+    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/** Decompress URL-safe base64 back to string using pako inflate */
 function inflateFromBase64(b64) {
-    const encoded = atob(b64);
-    return decodeURIComponent(encoded);
+    // Restore standard base64
+    let std = b64.replace(/-/g, '+').replace(/_/g, '/');
+    while (std.length % 4) std += '=';
+    const binary = atob(std);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+    }
+    return new TextDecoder().decode(pako.inflate(bytes));
 }
 
 // ============================================================
@@ -694,17 +765,21 @@ function checkForSharedReport() {
             transaction_date: r[3]
         }));
 
+        const isSummary = payload.summary === true;
+        const totalMatched = isSummary ? payload.mc : matched.length;
+        const totalUnmatched = isSummary ? payload.uc : unmatched.length;
+
         reportResults = {
             matched,
             unmatched,
-            filteredSales: matched.concat(unmatched),
+            filteredSales: isSummary ? [] : matched.concat(unmatched),
             totalSales: payload.ts,
             excludedCount: payload.ex,
             percentMatch: payload.pct
         };
 
         // Render the dashboard
-        renderStats(payload.ts, payload.ex, payload.fs, '—', matched.length, payload.pct);
+        renderStats(payload.ts, payload.ex, payload.fs, '—', totalMatched, payload.pct);
         renderMatchedTable(matched);
         renderUnmatchedTable(unmatched);
 
@@ -715,14 +790,16 @@ function checkForSharedReport() {
 
         // Render chart after a brief delay to ensure canvas is visible
         setTimeout(() => {
-            renderChart(matched.length, unmatched.length);
+            renderChart(totalMatched, totalUnmatched);
         }, 100);
 
         // Add a banner indicating this is a shared report
         const banner = document.createElement('div');
         banner.style.cssText = 'background:#eaf0fb;border:1px solid #b8c9e8;border-radius:8px;padding:0.8rem 1.2rem;margin-bottom:1rem;font-size:0.9rem;color:#0f3460;text-align:center';
-        banner.innerHTML = '🔗 <strong>Shared Report</strong> — This report was shared via link. <a href="' +
-            window.location.pathname + '" style="color:#e94560">Generate a new report →</a>';
+        const bannerText = isSummary
+            ? '🔗 <strong>Shared Summary Report</strong> — Showing stats and top ' + matched.length + ' matched domains (out of ' + totalMatched.toLocaleString() + ' total). <a href="' + window.location.pathname + '" style="color:#e94560">Generate a full report →</a>'
+            : '🔗 <strong>Shared Report</strong> — This report was shared via link. <a href="' + window.location.pathname + '" style="color:#e94560">Generate a new report →</a>';
+        banner.innerHTML = bannerText;
         document.getElementById('resultsDashboard').prepend(banner);
 
     } catch (e) {

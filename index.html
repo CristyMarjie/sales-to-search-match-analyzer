@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="styles.css">
     <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/pako@2.1.0/dist/pako.min.js"></script>
 </head>
 <body>
     <!-- Header -->
@@ -184,7 +185,8 @@
             <div class="export-all">
                 <button class="export-btn export-full" onclick="exportCSV('full')">⬇ Export Full Report (CSV)</button>
                 <button class="export-btn export-html" onclick="exportHTML()">📄 Export Shareable HTML Report</button>
-                <button class="export-btn export-share" onclick="generateShareLink()">🔗 Copy Shareable Link</button>
+                <button class="export-btn export-share" onclick="openFullReportLink()">🔗 Open Full Report Link</button>
+                <button class="export-btn export-slack" onclick="copySlackLink()">💬 Copy Slack-Friendly Link</button>
                 <div id="shareLinkStatus" class="share-link-status"></div>
             </div>
         </section>
